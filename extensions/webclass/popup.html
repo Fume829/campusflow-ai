@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CampusFlow AI</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><span class="mark" aria-hidden="true">CF</span><strong>CampusFlow AI</strong></header>
+  <h1>WebClassの課題を取り込む</h1>
+  <p>ログイン済みのWebClassで、取り込みたい授業の教材一覧を開いてください。</p>
+  <label for="destination">取り込み先</label>
+  <select id="destination">
+    <option value="production">CampusFlow AI（公開版）</option>
+    <option value="development">ローカル開発版（localhost:3000）</option>
+  </select>
+  <button id="import" type="button">課題候補を取得する</button>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p class="note">教材名・種類・利用可能期間だけを取得します。登録はCampusFlow AIで確認してから行います。</p>
+  <script src="popup.js"></script>
+</body>
+</html>
