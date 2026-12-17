@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "incremental": false,
+    "noEmit": false,
+    "isolatedModules": false,
+    "rootDir": ".",
+    "outDir": ".webclass-test-build"
+  },
+  "include": ["app/lib/webclass-import.ts", "app/lib/webclass-assignment.ts", "app/lib/webclass-extension.ts"],
+  "exclude": ["node_modules", ".next", ".webclass-test-build"]
+}

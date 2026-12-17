@@ -20,6 +20,7 @@ import {
 } from "../lib/assignments";
 import type { Assignment, AssignmentInput } from "../types/assignment";
 import { AssignmentFormModal } from "./assignment-form-modal";
+import { webClassAssignmentKey } from "../lib/webclass-import";
 import { WebClassImportModal } from "./webclass-import-modal";
 import { AssignmentCard, PriorityBadge, StatusBadge } from "./assignment-card";
 import { DeleteConfirmationModal } from "./delete-confirmation-modal";
@@ -47,7 +48,10 @@ export function Dashboard({
   const [assignments, setAssignments] = useState<Assignment[]>(() => sortByDueAt(initialAssignments));
   const [formModal, setFormModal] = useState<FormModalState | null>(null);
   const [isWebClassImportOpen, setIsWebClassImportOpen] = useState(false);
+  const [autoReadWebClass, setAutoReadWebClass] = useState(false);
   const [isImportingWebClass, setIsImportingWebClass] = useState(false);
+  const [webClassImportError, setWebClassImportError] = useState<string | null>(null);
+  const webClassImportLock = useRef(false);
   const [assignmentToDelete, setAssignmentToDelete] = useState<Assignment | null>(null);
   const [legacyAssignments, setLegacyAssignments] = useState<AssignmentInput[]>([]);
   const [isMigrationDismissed, setIsMigrationDismissed] = useState(false);
@@ -80,6 +84,19 @@ export function Dashboard({
 
     return () => window.clearTimeout(timer);
   }, [userId]);
+
+  // The extension sends only a UI intent in the URL, never course data.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("webclass") !== "1") return;
+    const timer = window.setTimeout(() => {
+      url.searchParams.delete("webclass");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      setAutoReadWebClass(true);
+      setIsWebClassImportOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const isDataOperationRunning =
     isSavingForm ||
@@ -222,63 +239,58 @@ export function Dashboard({
   };
 
   const handleWebClassImport = async (values: AssignmentInput[]) => {
-    if (isDataOperationRunning || values.length === 0) return;
+    if (isDataOperationRunning || webClassImportLock.current || values.length === 0) return;
 
+    webClassImportLock.current = true;
     setIsImportingWebClass(true);
+    setWebClassImportError(null);
     clearMessages();
 
     try {
       const existingAssignments = await fetchAssignments();
-
       if (!existingAssignments) {
-        setDataError("既存の課題を確認できませんでした。");
+        setWebClassImportError("既存の課題を確認できませんでした。");
         return;
       }
 
-      // 同じ授業名・課題名の登録を避ける（簡易的な重複チェック）
       const existingKeys = new Set(
-        existingAssignments.map((item) => JSON.stringify([item.subject, item.title]))
+        existingAssignments.map((item) => webClassAssignmentKey(item.subject, item.title)),
       );
-
       const assignmentsToImport = values.filter((item) => {
-        const key = JSON.stringify([item.subject, item.title]);
+        const key = webClassAssignmentKey(item.subject, item.title);
         if (existingKeys.has(key)) return false;
         existingKeys.add(key);
         return true;
       });
+      const skipped = values.length - assignmentsToImport.length;
 
       if (assignmentsToImport.length === 0) {
-        setDataError("選択した課題はすでに登録されています。");
+        setAssignments(sortByDueAt(existingAssignments));
+        setWebClassImportError("選択した課題はすでに登録されています。");
         return;
       }
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("assignments")
-        .insert(assignmentsToImport.map(assignmentInputToInsert));
+        .insert(assignmentsToImport.map(assignmentInputToInsert))
+        .select(assignmentSelectColumns);
 
-      if (error) {
-        setDataError("WebClassの課題を登録できませんでした。");
+      if (error || !data) {
+        setWebClassImportError("WebClassの課題を登録できませんでした。再度お試しください。");
         return;
       }
 
-      const refreshedAssignments = await fetchAssignments();
-
-      if (!refreshedAssignments) {
-        setDataError(
-          "課題は保存されましたが、一覧を更新できませんでした。画面を再読み込みしてください。"
-        );
-        return;
-      }
-
-      setAssignments(sortByDueAt(refreshedAssignments));
+      // Use the returned rows so a second network request cannot turn a successful save into a retry.
+      setAssignments(sortByDueAt([...existingAssignments, ...data.map(assignmentRowToAssignment)]));
       setIsWebClassImportOpen(false);
-      setDataError(null);
+      restoreActionFocus();
       setSuccessMessage(
-        `WebClassから${assignmentsToImport.length}件の課題を登録しました。`
+        `WebClassから${data.length}件の課題を登録しました。${skipped ? ` 重複${skipped}件を除外しました。` : ""}`,
       );
     } catch {
-      setDataError("WebClassの課題を登録できませんでした。通信状況を確認してください。");
+      setWebClassImportError("WebClassの課題を登録できませんでした。通信状況を確認してください。");
     } finally {
+      webClassImportLock.current = false;
       setIsImportingWebClass(false);
     }
   };
@@ -542,7 +554,12 @@ export function Dashboard({
 
           <button
             type="button"
-            onClick={() => setIsWebClassImportOpen(true)}
+            onClick={(event) => {
+              lastActionButtonRef.current = event.currentTarget;
+              setWebClassImportError(null);
+              setAutoReadWebClass(false);
+              setIsWebClassImportOpen(true);
+            }}
             disabled={isDataOperationRunning || isLoggingOut}
             className="inline-flex min-h-11 items-center justify-center rounded-xl border border-indigo-200 bg-white px-4 text-sm font-bold text-indigo-700 transition hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -812,10 +829,15 @@ export function Dashboard({
           onClose={() => {
             if (!isImportingWebClass) {
               setIsWebClassImportOpen(false);
+              setWebClassImportError(null);
+              restoreActionFocus();
             }
           }}
           onImport={handleWebClassImport}
           isImporting={isImportingWebClass}
+          existingAssignments={assignments}
+          submitError={webClassImportError}
+          autoRead={autoReadWebClass}
         />
       )}
 
