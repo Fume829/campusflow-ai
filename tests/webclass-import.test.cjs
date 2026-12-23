@@ -73,4 +73,36 @@ test("manual deadline validation and same-title deduplication", () => {
   assert.throws(() => createWebClassAssignmentInput(item("演習", "自習", ""), course.courseName, "2026-02-30T12:00"));
   assert.equal(webClassAssignmentKey(" 授業 ", " 課題 "), webClassAssignmentKey("授業", "課題"));
   assert.notEqual(webClassAssignmentKey("授業A", "課題"), webClassAssignmentKey("授業B", "課題"));
+  assert.equal(webClassAssignmentKey("授業(2022カリ〜)", "課題"), webClassAssignmentKey("授業", "課題"));
+  assert.notEqual(webClassAssignmentKey("授業(AJ)", "課題"), webClassAssignmentKey("授業", "課題"));
+});
+
+test("validates dashboard batches without copying scores or execution times", () => {
+  const { validateWebClassPayload, getImportCourses, isDashboardImport } = require("../.webclass-test-build/app/lib/webclass-import.js");
+  const data = { source: "dashboard", completedCount: 2, courses: [
+    { ...course, items: [{ title: "演習", dashboardDue: "2026-10-05 23:59", dashboardState: "unanswered", score: 50, execution: "private" }] },
+    { ...course, courseId: "123456789013", courseName: "科目B", items: [] },
+  ] };
+  const result = validateWebClassPayload(data);
+  assert.equal(isDashboardImport(result), true);
+  assert.equal(getImportCourses(result).length, 2);
+  assert.equal(result.courses[0].items[0].dashboardState, "unanswered");
+  assert.equal("score" in result.courses[0].items[0], false);
+  assert.equal("execution" in result.courses[0].items[0], false);
+  for (const bad of [{ ...data, completedCount: -1 }, { ...data, courses: [data.courses[0], data.courses[0]] },
+    { ...data, completedCount: 1001 }, { ...data, courses: [] },
+    { ...data, courses: [{ ...course, items: [{ title: "課題", dashboardDue: "x", dashboardState: "completed" }] }] }]) {
+    assert.throws(() => validateWebClassPayload(bad));
+  }
+  assert.deepEqual(getImportCourses(validateWebClassPayload(course)), [course]);
+});
+
+test("dashboard deadline policy distinguishes explicit open work, attempts, ambiguity and past deadlines", () => {
+  const base = { title: "第8章小テスト", type: "課題実施状況", availability: "", dashboardDue: "2026-10-05 23:59", dashboardState: "unanswered" };
+  assert.deepEqual(getWebClassDeadline(base, now), { suggestedDue: "2026-10-05T23:59", needsReview: false, reason: "" });
+  assert.equal(createWebClassAssignmentInput(base, "科目A", getWebClassDeadline(base, now).suggestedDue).dueAt, "2026-10-05T14:59:00.000Z");
+  for (const state of ["attempted", "failed", "unknown"]) assert.equal(getWebClassDeadline({ ...base, dashboardState: state }, now).needsReview, true);
+  assert.equal(getWebClassDeadline({ ...base, title: "アンケート" }, now).needsReview, true);
+  assert.equal(getWebClassDeadline({ ...base, dashboardDue: "2026-09-30 23:59" }, now).reason, "締切を過ぎています");
+  assert.equal(getWebClassDeadline({ ...base, dashboardDue: "2026-02-30 23:59" }, now).suggestedDue, "");
 });

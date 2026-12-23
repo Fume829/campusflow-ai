@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "CampusFlow AI — WebClass取り込み",
-  "version": "1.0.0",
-  "description": "開いているWebClassの教材一覧から、課題候補をCampusFlow AIで確認します。",
+  "version": "1.1.0",
+  "description": "開いているWebClassの教材一覧・課題実施状況一覧から、課題候補をCampusFlow AIで確認します。",
   "minimum_chrome_version": "102",
   "permissions": ["activeTab", "scripting", "storage"],
   "action": { "default_popup": "popup.html", "default_title": "WebClass取り込み" },

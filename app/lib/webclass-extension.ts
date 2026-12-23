@@ -1,6 +1,6 @@
-import { validateWebClassImport, type WebClassImportData } from "./webclass-import";
+import { validateWebClassPayload, type WebClassImportPayload } from "./webclass-import";
 
-export function readWebClassExtension(signal: AbortSignal): Promise<WebClassImportData> {
+export function readWebClassExtension(signal: AbortSignal): Promise<WebClassImportPayload> {
   return new Promise((resolve, reject) => {
     const requestId = crypto.randomUUID();
     const cleanup = () => {
@@ -16,7 +16,7 @@ export function readWebClassExtension(signal: AbortSignal): Promise<WebClassImpo
         event.data?.type !== "CAMPUSFLOW_WEBCLASS_RESPONSE_V1" || event.data.requestId !== requestId) return;
       try {
         if (typeof event.data.result?.error === "string") return fail(event.data.result.error);
-        const data = validateWebClassImport(event.data.result?.payload);
+        const data = validateWebClassPayload(event.data.result?.payload);
         cleanup();
         resolve(data);
       } catch {

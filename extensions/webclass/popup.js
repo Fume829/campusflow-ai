@@ -20,7 +20,7 @@ button.addEventListener("click", async () => {
     }
     status.textContent = response?.error ?? "教材を取得できませんでした。";
   } catch {
-    status.textContent = "WebClassの教材一覧を開いて再試行してください。";
+    status.textContent = "WebClassの課題実施状況一覧または教材一覧を開いて再試行してください。";
   } finally {
     button.disabled = false;
     destination.disabled = false;
