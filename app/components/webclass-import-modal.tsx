@@ -7,15 +7,19 @@ import { readWebClassExtension } from "../lib/webclass-extension";
 import {
   extractWebClassAssignments,
   getWebClassDeadline,
+  getImportCourses,
+  isDashboardImport,
   parseWebClassImport,
   webClassAssignmentKey,
-  type WebClassImportData,
+  type WebClassImportPayload,
   type WebClassItem,
   type WebClassDeadline,
 } from "../lib/webclass-import";
 
 type Candidate = {
   item: WebClassItem;
+  courseName: string;
+  past: boolean;
   hint: WebClassDeadline;
   due: string;
   selected: boolean;
@@ -41,6 +45,12 @@ export function WebClassImportModal({
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [courseName, setCourseName] = useState("");
   const [excludedCount, setExcludedCount] = useState(0);
+  const [dashboardPreview, setDashboardPreview] = useState(false);
+  const [completedCount, setCompletedCount] = useState(0);
+  const [showPast, setShowPast] = useState(false);
+  const [courseFilter, setCourseFilter] = useState("");
+  const courseOptions = [...new Set(candidates.map((candidate) => candidate.courseName))];
+  const pastCount = candidates.filter((candidate) => candidate.past).length;
   const [hasPreview, setHasPreview] = useState(false);
   const [showJson, setShowJson] = useState(false);
   const [isReading, setIsReading] = useState(false);
@@ -68,7 +78,7 @@ export function WebClassImportModal({
       if (event.key === "Escape" && !busy) onClose();
       if (event.key !== "Tab") return;
       const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), a[href]',
+        'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href]',
       ) ?? []).filter((element) => element.getClientRects().length > 0);
       if (!focusable.length) return;
       const first = focusable[0], last = focusable[focusable.length - 1];
@@ -82,20 +92,35 @@ export function WebClassImportModal({
     return () => window.removeEventListener("keydown", listener);
   }, [busy, onClose]);
 
-  const preview = useCallback((data: WebClassImportData) => {
-    const items = extractWebClassAssignments(data);
+  const preview = useCallback((data: WebClassImportPayload) => {
+    const multi = isDashboardImport(data);
+    const courses = getImportCourses(data);
     const existingKeys = new Set(existingAssignments.map((item) => webClassAssignmentKey(item.subject, item.title)));
     const now = new Date();
-    const nextCandidates = items.map((item) => {
-      const key = webClassAssignmentKey(data.courseName, item.title);
-      const duplicate = existingKeys.has(key);
-      existingKeys.add(key);
-      const hint = getWebClassDeadline(item, now);
-      return { item, hint, duplicate, selected: !duplicate && !hint.needsReview, due: hint.needsReview ? "" : hint.suggestedDue };
+    let excluded = 0;
+    const nextCandidates = courses.flatMap((course) => {
+      const items = extractWebClassAssignments(course);
+      excluded += course.items.length - items.length;
+      return items.map((item) => {
+        const key = webClassAssignmentKey(course.courseName, item.title);
+        const duplicate = existingKeys.has(key);
+        existingKeys.add(key);
+        const hint = getWebClassDeadline(item, now);
+        const past = hint.reason === "締切を過ぎています";
+        return {
+          item, courseName: course.courseName, hint, duplicate, past,
+          selected: !duplicate && !hint.needsReview,
+          due: multi || !hint.needsReview ? hint.suggestedDue : "",
+        };
+      });
     });
-    setCourseName(data.courseName);
+    setCourseName(multi ? `課題実施状況一覧（${courses.length}コース）` : courses[0].courseName);
+    setDashboardPreview(multi);
+    setCompletedCount(multi ? data.completedCount : 0);
+    setShowPast(false);
+    setCourseFilter("");
     setCandidates(nextCandidates);
-    setExcludedCount(data.items.length - items.length);
+    setExcludedCount(excluded);
     setHasPreview(true);
     setConfirmed(false);
   }, [existingAssignments]);
@@ -149,7 +174,7 @@ export function WebClassImportModal({
     let values: AssignmentInput[];
     try {
       values = candidates.filter((candidate) => candidate.selected && !candidate.duplicate).map(
-        (candidate) => createWebClassAssignmentInput(candidate.item, courseName, candidate.due),
+        (candidate) => createWebClassAssignmentInput(candidate.item, candidate.courseName, candidate.due),
       );
     } catch {
       setError("選択した課題の提出期限をすべて正しい日時で入力してください。");
@@ -169,7 +194,7 @@ export function WebClassImportModal({
         <div className="space-y-4 overflow-y-auto px-5 py-4">
           <section className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-4">
             <p className="text-sm font-bold text-indigo-950">Chrome拡張機能から読み込む</p>
-            <p className="mt-1 text-sm leading-6 text-slate-600">WebClassの授業一覧で拡張機能を実行し、開いたCampusFlow AIのタブで読み込んでください。</p>
+            <p className="mt-1 text-sm leading-6 text-slate-600">WebClassの課題実施状況一覧（複数科目）または授業内の教材一覧（1科目）で拡張機能を実行してください。</p>
             <button type="button" onClick={() => void handleReadExtension()} disabled={busy}
               className="mt-3 min-h-11 w-full rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
               {isReading ? "読み込み中…" : "拡張機能から読み込む"}
@@ -197,11 +222,40 @@ export function WebClassImportModal({
             <section aria-labelledby="webclass-preview">
               <p className="text-sm font-semibold text-indigo-700 break-words">{courseName}</p>
               <h3 id="webclass-preview" className="mt-1 font-extrabold text-slate-900">課題候補 {candidates.length}件</h3>
-              <p className="mt-1 text-xs leading-5 text-slate-600">資料・掲示板 {excludedCount}件を除外しました。利用可能期間の終了日時は提出期限の候補です。必ず実際の期限を確認してください。</p>
-              {candidates.length === 0 && <p className="my-4 text-sm text-slate-600">取り込める課題候補が見つかりませんでした。</p>}
+              {dashboardPreview ? (
+                <>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    合格・回答済み・提出済み {completedCount}件を除外しました。実施日がある課題や状態が不明な課題は初期選択しません。表示中の年度・条件に基づく候補です。
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">締切はWebClassの一覧に表示された日時です。実際の提出期限と提出状況を確認してください。</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <label className="min-w-0 flex-1 text-xs font-semibold text-slate-700">
+                      科目で絞り込む
+                      <select value={courseFilter} disabled={busy} onChange={(event) => setCourseFilter(event.target.value)} className={inputClass + " mt-1"}>
+                        <option value="">すべての科目</option>
+                        {courseOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+                      </select>
+                    </label>
+                    {pastCount > 0 && (
+                      <label className="flex items-center gap-2 text-sm text-slate-700">
+                        <input type="checkbox" checked={showPast} disabled={busy} onChange={(event) => setShowPast(event.target.checked)}
+                          className="size-5 accent-indigo-600" />
+                        期限切れも表示（{pastCount}件）
+                      </label>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs text-slate-500">登録件数には絞り込みで非表示の選択課題も含まれます。</p>
+                </>
+              ) : (
+                <p className="mt-1 text-xs leading-5 text-slate-600">資料・掲示板 {excludedCount}件を除外しました。利用可能期間の終了日時は提出期限の候補です。必ず実際の期限を確認してください。</p>
+              )}
+              {!candidates.some((candidate) => (!courseFilter || candidate.courseName === courseFilter) && (showPast || !candidate.past || candidate.selected)) &&
+                <p className="my-4 text-sm text-slate-600">表示条件に合う課題候補がありません。</p>}
               <div className="mt-3 space-y-3">
-                {candidates.map((candidate, index) => (
+                {candidates.map((candidate, index) =>
+                  (courseFilter && candidate.courseName !== courseFilter) || (!showPast && candidate.past && !candidate.selected) ? null : (
                   <article key={index} className="rounded-xl border border-slate-200 p-3 sm:p-4">
+                    {dashboardPreview && <p className="mb-2 text-xs font-semibold text-indigo-700 break-words">{candidate.courseName}</p>}
                     <label className="flex cursor-pointer items-start gap-3">
                       <input type="checkbox" checked={candidate.selected} disabled={busy || candidate.duplicate}
                         onChange={(event) => updateCandidate(index, { selected: event.target.checked })}
@@ -209,11 +263,16 @@ export function WebClassImportModal({
                       <span className="min-w-0 flex-1 break-words font-bold text-slate-900">{candidate.item.title}</span>
                     </label>
                     <div className="mt-2 flex flex-wrap gap-2 text-xs font-medium">
-                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">{candidate.item.type}</span>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700">{candidate.item.dashboardState ? {
+                        unanswered: "未実施・未回答",
+                        failed: "不合格",
+                        attempted: "実施日あり",
+                        unknown: "状態不明",
+                      }[candidate.item.dashboardState] : candidate.item.type}</span>
                       {candidate.duplicate ? <span className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-600">同名の課題あり</span> :
                         candidate.hint.needsReview ? <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">要確認：{candidate.hint.reason}</span> : null}
                     </div>
-                    <p className="mt-2 break-words text-xs text-slate-600">利用可能期間：{candidate.item.availability || "記載なし"}</p>
+                    <p className="mt-2 break-words text-xs text-slate-600">{dashboardPreview ? "WebClassの締切：" + (candidate.item.dashboardDue || "記載なし") : "利用可能期間：" + (candidate.item.availability || "記載なし")}</p>
                     {!candidate.duplicate && (
                       <label className="mt-3 block text-sm font-semibold text-slate-700">
                         提出期限（日本時間）

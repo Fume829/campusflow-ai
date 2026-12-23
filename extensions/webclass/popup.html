@@ -9,7 +9,7 @@
 <body>
   <header><span class="mark" aria-hidden="true">CF</span><strong>CampusFlow AI</strong></header>
   <h1>WebClassの課題を取り込む</h1>
-  <p>ログイン済みのWebClassで、取り込みたい授業の教材一覧を開いてください。</p>
+  <p>ログイン済みのWebClassで「課題実施状況一覧」（複数科目）または授業内の教材一覧（1科目）を開いてください。</p>
   <label for="destination">取り込み先</label>
   <select id="destination">
     <option value="production">CampusFlow AI（公開版）</option>
@@ -17,7 +17,7 @@
   </select>
   <button id="import" type="button">課題候補を取得する</button>
   <p id="status" role="status" aria-live="polite"></p>
-  <p class="note">教材名・種類・利用可能期間だけを取得します。登録はCampusFlow AIで確認してから行います。</p>
+  <p class="note">科目名・教材名・締切候補・確認用の状態だけを取得します。成績は取得せず、登録は本人確認後に行います。</p>
   <script src="popup.js"></script>
 </body>
 </html>

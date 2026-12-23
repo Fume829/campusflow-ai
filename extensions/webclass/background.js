@@ -58,7 +58,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   } else {
     return false;
   }
-  task.then(sendResponse, () => sendResponse({ error: "取り込みに失敗しました。授業一覧を開いて再試行してください。" }));
+  task.then(sendResponse, () => sendResponse({ error: "取り込みに失敗しました。課題実施状況一覧または教材一覧を開いて再試行してください。" }));
   return true;
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
